@@ -25,7 +25,7 @@ afterAll(() => fs.rmSync(BUILD, { recursive: true, force: true }));
 // dist/app.js listens as soon as it is loaded and reads/writes timeline.json in
 // the directory above it, so each server runs as a child process from a
 // throwaway copy in a temp dir. Uploads never touch the repo's real timeline.json.
-async function startServer({ timeline }: { timeline?: string } = {}) {
+async function startServer({ timeline, timelinePath = '' }: { timeline?: string; timelinePath?: string } = {}) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'location-analyser-'));
     fs.mkdirSync(path.join(dir, 'dist'));
     for (const f of ['app.js', 'analyzer.js', 'holidays.js']) {
@@ -44,7 +44,7 @@ async function startServer({ timeline }: { timeline?: string } = {}) {
 
     const child = spawn(process.execPath, [path.join('dist', 'app.js')], {
         cwd: dir,
-        env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), TIMELINE_PATH: '' }, // never touch a real exported timeline
+        env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), TIMELINE_PATH: timelinePath }, // never touch a real exported timeline
     });
     await new Promise<void>((resolve, reject) => {
         child.stdout.on('data', (d: Buffer) => { if (d.toString().includes('Server running')) resolve(); });
@@ -390,5 +390,32 @@ describe('PATCH /state?ifEmpty=1 (first-browser migration)', () => {
         const before = fs.readFileSync(path.join(srv.dir, 'state.json'), 'utf8');
         await migrate('late-browser');
         expect(fs.readFileSync(path.join(srv.dir, 'state.json'), 'utf8')).toBe(before);
+    });
+});
+
+describe('TIMELINE_PATH with same-named Drive copies', () => {
+    it('analyses and uploads to the most recently created copy', async () => {
+        const drive = fs.mkdtempSync(path.join(os.tmpdir(), 'location-analyser-drive-'));
+        const empty = JSON.stringify({ semanticSegments: [] });
+        fs.writeFileSync(path.join(drive, 'Timeline (1).json'), empty);
+        fs.writeFileSync(path.join(drive, 'Timeline-other.json'), empty);
+        await new Promise(r => setTimeout(r, 50));
+        fs.writeFileSync(path.join(drive, 'Timeline (2).json'), fs.readFileSync(FIXTURE)); // copyFileSync would keep the fixture's birth time
+        await new Promise(r => setTimeout(r, 50));
+        fs.writeFileSync(path.join(drive, 'Timeline (2) old.json'), empty); // not a copy: ignored
+        const srv = await startServer({ timelinePath: path.join(drive, 'Timeline.json') });
+        try {
+            const body = await (await fetch(analyzeUrl(srv.base, WEEK))).json();
+            expect(body.totalUniqueVisitDays).toBe(2);
+
+            await fetch(`${srv.base}/upload-timeline`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: empty,
+            });
+            expect(fs.readFileSync(path.join(drive, 'Timeline (2).json'), 'utf8')).toBe(empty);
+            expect(fs.existsSync(path.join(drive, 'Timeline.json'))).toBe(false);
+        } finally {
+            srv.stop();
+            fs.rmSync(drive, { recursive: true, force: true });
+        }
     });
 });

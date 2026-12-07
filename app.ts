@@ -13,6 +13,25 @@ const TIMELINE_FILE = process.env.TIMELINE_PATH
     ? path.resolve(process.env.TIMELINE_PATH)
     : path.join(ROOT, 'timeline.json');
 
+// Drive can hold several files with the same name, synced locally as
+// "Timeline.json", "Timeline (1).json", ... Use whichever was created last.
+function currentTimelineFile(): string {
+    if (!process.env.TIMELINE_PATH) return TIMELINE_FILE;
+    const dir = path.dirname(TIMELINE_FILE);
+    const { name, ext } = path.parse(TIMELINE_FILE);
+    const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const sameName = new RegExp(`^${esc(name)}( \\(\\d+\\))?${esc(ext)}$`);
+    let newest = TIMELINE_FILE;
+    let newestBorn = -Infinity;
+    try {
+        for (const f of fs.readdirSync(dir).filter(f => sameName.test(f))) {
+            const born = fs.statSync(path.join(dir, f)).birthtimeMs;
+            if (born > newestBorn) { newest = path.join(dir, f); newestBorn = born; }
+        }
+    } catch { /* missing folder: fall back to TIMELINE_PATH as given */ }
+    return newest;
+}
+
 const hostname = process.env.HOST || '127.0.0.1';
 const port = (() => {
     const raw = process.env.PORT;
@@ -117,7 +136,7 @@ const server = http.createServer(async (req, res) => {
                 res.end(JSON.stringify({ error: 'File must contain a semanticSegments array' }));
                 return;
             }
-            await fs.promises.writeFile(TIMELINE_FILE, raw);
+            await fs.promises.writeFile(currentTimelineFile(), raw);
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ ok: true, segments: data.semanticSegments.length }));
         } catch (err) {
@@ -177,7 +196,7 @@ const server = http.createServer(async (req, res) => {
         }
 
         try {
-            const results = await analyzeTimelineData(placeId, startDate, endDate, excludedDates, manualVisitedDates, TIMELINE_FILE); // Pass both
+            const results = await analyzeTimelineData(placeId, startDate, endDate, excludedDates, manualVisitedDates, currentTimelineFile()); // Pass both
             res.statusCode = 200;
             res.end(JSON.stringify(results));
         } catch (error) {
