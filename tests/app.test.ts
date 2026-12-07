@@ -403,6 +403,8 @@ describe('TIMELINE_PATH with same-named Drive copies', () => {
         fs.writeFileSync(path.join(drive, 'Timeline (2).json'), fs.readFileSync(FIXTURE)); // copyFileSync would keep the fixture's birth time
         await new Promise(r => setTimeout(r, 50));
         fs.writeFileSync(path.join(drive, 'Timeline (2) old.json'), empty); // not a copy: ignored
+        fs.mkdirSync(path.join(drive, 'Timeline (3).json')); // not a file: ignored
+        fs.symlinkSync(path.join(drive, 'gone.json'), path.join(drive, 'Timeline (4).json')); // dangling: ignored
         const srv = await startServer({ timelinePath: path.join(drive, 'Timeline.json') });
         try {
             const body = await (await fetch(analyzeUrl(srv.base, WEEK))).json();

@@ -25,8 +25,9 @@ function currentTimelineFile(): string {
     let newestBorn = -Infinity;
     try {
         for (const f of fs.readdirSync(dir).filter(f => sameName.test(f))) {
-            const born = fs.statSync(path.join(dir, f)).birthtimeMs;
-            if (born > newestBorn) { newest = path.join(dir, f); newestBorn = born; }
+            // throwIfNoEntry: false skips dangling symlinks and files removed mid-scan.
+            const st = fs.statSync(path.join(dir, f), { throwIfNoEntry: false });
+            if (st?.isFile() && st.birthtimeMs > newestBorn) { newest = path.join(dir, f); newestBorn = st.birthtimeMs; }
         }
     } catch { /* missing folder: fall back to TIMELINE_PATH as given */ }
     return newest;
