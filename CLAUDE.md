@@ -27,6 +27,7 @@ Set `TIMELINE_PATH` to read (and upload to) a timeline file outside the repo, e.
 ```bash
 TIMELINE_PATH="$HOME/Library/CloudStorage/GoogleDrive-<account>/My Drive/.../Timeline.json" npm start
 ```
+If the folder also holds same-named Drive copies (`Timeline (1).json`, ...), the most recently created one is read and uploaded to.
 
 ## Project Architecture
 
